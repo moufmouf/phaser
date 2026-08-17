@@ -114,6 +114,23 @@ var TilemapGPULayer = new Class({
          */
         this.layerDataTexture = null;
 
+        /**
+         * The region of the layer which actually holds tiles, in tile
+         * coordinates. The renderer draws only this region, because every cell
+         * outside it is empty and would shade to nothing.
+         *
+         * `width` and `height` are 0 when the layer holds no tiles at all, in
+         * which case the layer does not render.
+         *
+         * This is recalculated by `generateLayerDataTexture`.
+         *
+         * @name Phaser.Tilemaps.TilemapGPULayer#contentBounds
+         * @type {{ x: number, y: number, width: number, height: number }}
+         * @readonly
+         * @since 4.2.2
+         */
+        this.contentBounds = { x: 0, y: 0, width: 0, height: 0 };
+
         this.setTileset(tileset);
 
         this.initRenderNodes(this._defaultRenderNodesMap);
@@ -183,7 +200,12 @@ var TilemapGPULayer = new Class({
         // Get or initialize the animation data texture in the Tileset.
         var indexToAnimMap = tileset.getAnimationDataIndexMap(renderer);
 
-        // Generate the layer map.
+        // Generate the layer map, tracking the region which holds tiles as we go.
+        var minX = layer.width;
+        var minY = layer.height;
+        var maxX = -1;
+        var maxY = -1;
+
         var u32 = new Uint32Array(layer.width * layer.height);
         for (var y = 0; y < layer.height; y++)
         {
@@ -222,9 +244,32 @@ var TilemapGPULayer = new Class({
                     // Set the fourth bit to 1 to indicate an empty tile.
                     index = 0x10000000;
                 }
+                else
+                {
+                    if (x < minX) { minX = x; }
+                    if (x > maxX) { maxX = x; }
+                    if (y < minY) { minY = y; }
+                    if (y > maxY) { maxY = y; }
+                }
 
                 u32[y * layer.width + x] = index;
             }
+        }
+
+        if (maxX < minX)
+        {
+            // The layer holds no tiles at all.
+            this.contentBounds.x = 0;
+            this.contentBounds.y = 0;
+            this.contentBounds.width = 0;
+            this.contentBounds.height = 0;
+        }
+        else
+        {
+            this.contentBounds.x = minX;
+            this.contentBounds.y = minY;
+            this.contentBounds.width = maxX - minX + 1;
+            this.contentBounds.height = maxY - minY + 1;
         }
 
         // Create or update the tile data texture.

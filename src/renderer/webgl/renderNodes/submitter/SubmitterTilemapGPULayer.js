@@ -483,6 +483,15 @@ var SubmitterTilemapGPULayer = new Class({
         var manager = this.manager;
         var renderer = manager.renderer;
 
+        // The quad is clipped to the region of the layer which holds tiles.
+        // A layer holding none of them has nothing to draw at all.
+        var contentBounds = tilemapLayer.contentBounds;
+
+        if (contentBounds && (contentBounds.width === 0 || contentBounds.height === 0))
+        {
+            return;
+        }
+
         manager.startStandAloneRender();
 
         this.onRunBegin(drawingContext);
@@ -514,12 +523,40 @@ var SubmitterTilemapGPULayer = new Class({
         // Multiply by the Sprite matrix
         calcMatrix.multiply(spriteMatrix);
 
+        // Clip the quad to the region of the layer which holds tiles. The
+        // shader has a fixed cost per covered pixel, so a layer holding a
+        // handful of tiles would otherwise shade its whole on-screen area to
+        // draw them. Empty cells shade to nothing, so dropping them from the
+        // quad cannot change the result.
+        //
+        // These are fractions of the layer, measured top-down like its tile rows.
+        var left = 0;
+        var top = 0;
+        var right = 1;
+        var bottom = 1;
+
+        if (contentBounds)
+        {
+            var layerData = tilemapLayer.layer;
+
+            left = contentBounds.x / layerData.width;
+            right = (contentBounds.x + contentBounds.width) / layerData.width;
+            top = contentBounds.y / layerData.height;
+            bottom = (contentBounds.y + contentBounds.height) / layerData.height;
+        }
+
+        // The texture coordinate V axis runs bottom-up, so it inverts the rows.
+        var u0 = left;
+        var u1 = right;
+        var v0 = 1 - bottom;
+        var v1 = 1 - top;
+
         // Compute output quad.
         calcMatrix.setQuad(
-            x,
-            y,
-            x + width,
-            y + height,
+            x + width * left,
+            y + height * top,
+            x + width * right,
+            y + height * bottom,
             quad
         );
 
@@ -532,26 +569,26 @@ var SubmitterTilemapGPULayer = new Class({
         // Bottom Left.
         vertexF32[offset32++] = quad[2];
         vertexF32[offset32++] = quad[3];
-        vertexF32[offset32++] = 0;
-        vertexF32[offset32++] = 0;
+        vertexF32[offset32++] = u0;
+        vertexF32[offset32++] = v0;
 
         // Top Left.
         vertexF32[offset32++] = quad[0];
         vertexF32[offset32++] = quad[1];
-        vertexF32[offset32++] = 0;
-        vertexF32[offset32++] = 1;
+        vertexF32[offset32++] = u0;
+        vertexF32[offset32++] = v1;
 
         // Bottom Right.
         vertexF32[offset32++] = quad[4];
         vertexF32[offset32++] = quad[5];
-        vertexF32[offset32++] = 1;
-        vertexF32[offset32++] = 0;
+        vertexF32[offset32++] = u1;
+        vertexF32[offset32++] = v0;
 
         // Top Right.
         vertexF32[offset32++] = quad[6];
         vertexF32[offset32++] = quad[7];
-        vertexF32[offset32++] = 1;
-        vertexF32[offset32++] = 1;
+        vertexF32[offset32++] = u1;
+        vertexF32[offset32++] = v1;
 
         // Update vertex buffer.
         // Because we frequently aren't filling the entire buffer,
